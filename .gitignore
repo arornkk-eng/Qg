@@ -13,3 +13,5 @@ __pycache__/
 *.map
 .env
 .DS_Store
+yolo11n.pt
+backend-*.log

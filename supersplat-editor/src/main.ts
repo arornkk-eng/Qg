@@ -28,6 +28,7 @@ import { MoveTool } from './tools/move-tool';
 import { OrientTool } from './tools/orient-tool';
 import { PolygonSelection } from './tools/polygon-selection';
 import { RectSelection } from './tools/rect-selection';
+import { RealtimeDetectionOverlay } from './tools/realtime-detection-overlay';
 import { RotateTool } from './tools/rotate-tool';
 import { ScaleTool } from './tools/scale-tool';
 import { SegmentationTool } from './tools/segmentation-tool';
@@ -261,6 +262,7 @@ const main = async () => {
     toolManager.register('sceneUnderstanding', new SceneUnderstandingTool(events, scene, editorUI.canvasContainer.dom));
 
     const boundDimensionsOverlay = new BoundDimensionsOverlay(events, scene, editorUI.canvasContainer);
+    new RealtimeDetectionOverlay(events, scene, editorUI.canvasContainer.dom);
 
     editorUI.toolsContainer.dom.appendChild(maskCanvas);
 
@@ -268,6 +270,7 @@ const main = async () => {
     registerSelectCursor(events, editorUI.toolsContainer.dom);
 
     window.scene = scene;
+    (window as any).__triggerRealtimeDetection = () => events.fire('camera.moved');
 
     // 兼容旧调用方。选择状态必须通过 SelectOp 提交，才能进入撤销历史。
     (window as any).__selectGaussians = (indices: ArrayLike<number>, explicitTarget?: Splat) => {

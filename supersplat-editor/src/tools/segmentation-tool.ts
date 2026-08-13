@@ -55,6 +55,14 @@ type ProjectedSplat = {
     expansionApplied: boolean;
 };
 
+type SavedLayer = {
+    layer_id: string;
+    name: string;
+    category?: string;
+    observation_count?: number;
+    gaussian_indices: Array<{ source_index: number; count: number; vertex_count: number }>;
+};
+
 class SegmentationTool {
     private events: Events;
     private scene: Scene;
@@ -65,6 +73,7 @@ class SegmentationTool {
     private status: HTMLSpanElement;
     private nameInput: HTMLInputElement;
     private layerInfo: HTMLSpanElement;
+    private targetLayer: HTMLSelectElement;
     private sessionId: string | null = null;
     private points: PromptPoint[] = [];
     private label: 0 | 1 = 1;
@@ -76,6 +85,7 @@ class SegmentationTool {
     private promptView: CapturedView | null = null;
     private promptMaskUrl: string | null = null;
     private projectedInstances = new Map<string, ProjectedSplat[]>();
+    private savedLayers: SavedLayer[] = [];
 
     constructor(events: Events, scene: Scene, host: HTMLElement) {
         this.events = events;
@@ -97,6 +107,9 @@ class SegmentationTool {
                 <button data-action="refine3d">精细补全</button>
                 <button data-action="separate3d">生成独立3D图层</button>
                 <button data-action="confirm" class="primary">保存所选图层</button>
+                <select data-role="target-layer"><option value="">选择已有图层</option></select>
+                <button data-action="merge" class="primary">补全已有图层</button>
+                <button data-action="delete-layer">删除已有图层</button>
                 <button data-action="cancel">取消</button>
                 <span data-role="status">正在识别杯子、椅子、瓶子</span>
             </div>`;
@@ -105,6 +118,7 @@ class SegmentationTool {
         this.status = this.root.querySelector('[data-role="status"]');
         this.nameInput = this.root.querySelector('[data-role="name"]');
         this.layerInfo = this.root.querySelector('[data-role="layer-info"]');
+        this.targetLayer = this.root.querySelector('[data-role="target-layer"]');
         document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
         this.host.appendChild(this.root);
     }
@@ -118,6 +132,7 @@ class SegmentationTool {
         }
         this.active = true;
         this.root.classList.add('active');
+        void this.loadSavedLayers();
         void this.predictSemantic();
     };
 
@@ -164,10 +179,72 @@ class SegmentationTool {
             void this.separate3DLayer();
         } else if (action === 'confirm') {
             void this.confirm();
+        } else if (action === 'merge') {
+            void this.mergeIntoSavedLayer();
+        } else if (action === 'delete-layer') {
+            void this.deleteSavedLayer();
         } else if (action === 'cancel') {
             this.events.fire('tool.deactivate');
         }
     };
+
+    private async loadSavedLayers() {
+        const taskId = new URLSearchParams(location.search).get('task_id');
+        if (!taskId) return;
+        try {
+            const response = await fetch(`/api/tasks/${taskId}/layers`);
+            this.savedLayers = await this.readResponse(response);
+            this.targetLayer.replaceChildren(
+                new Option('选择已有图层', ''),
+                ...this.savedLayers.map(layer => new Option(
+                    `${layer.name}（${layer.observation_count ?? 1} 次观测）`, layer.layer_id
+                ))
+            );
+        } catch (error) {
+            this.setStatus(error instanceof Error ? error.message : '读取已有图层失败');
+        }
+    }
+
+    private async deleteSavedLayer() {
+        const layer = this.savedLayers.find(item => item.layer_id === this.targetLayer.value);
+        if (!layer) {
+            this.setStatus('请先选择需要删除的已有图层');
+            return;
+        }
+        const taskId = new URLSearchParams(location.search).get('task_id');
+        if (!taskId) {
+            this.setStatus('当前模型缺少 task_id');
+            return;
+        }
+        this.setBusy(true, '正在检查图层引用');
+        try {
+            const impactResponse = await fetch(
+                `/api/tasks/${taskId}/layers/${layer.layer_id}/delete-impact`
+            );
+            const impact = await this.readResponse(impactResponse);
+            const snapshotText = impact.snapshot_count > 0 ?
+                `\n同时删除 ${impact.snapshot_count} 个引用该图层的场景快照。` : '';
+            const confirmed = window.confirm(
+                `确定删除语义图层“${layer.name}”吗？${snapshotText}\n` +
+                '此操作删除持久 mask、Gaussian 索引和观测记录，原始 PLY 不受影响。'
+            );
+            if (!confirmed) return;
+            const response = await fetch(
+                `/api/tasks/${taskId}/layers/${layer.layer_id}`,
+                { method: 'DELETE' }
+            );
+            const result = await this.readResponse(response);
+            await this.loadSavedLayers();
+            this.setStatus(
+                `已删除“${layer.name}”` +
+                (result.snapshot_count ? `，同时删除 ${result.snapshot_count} 个快照` : '')
+            );
+        } catch (error) {
+            this.setStatus(error instanceof Error ? error.message : '删除图层失败');
+        } finally {
+            this.setBusy(false);
+        }
+    }
 
     private onDocumentPointerDown = (event: PointerEvent) => {
         if (this.active && this.root.contains(event.target as Node)) {
@@ -894,6 +971,66 @@ class SegmentationTool {
                 indices: Array.from(projected.indices)
             }));
         }).filter(item => item.source_index >= 0);
+    }
+
+    private async mergeIntoSavedLayer() {
+        const layer = this.savedLayers.find(item => item.layer_id === this.targetLayer.value);
+        const selectedInstances = this.semanticInstances.filter(item => item.selected);
+        if (!layer) {
+            this.setStatus('请选择需要补全的已有图层');
+            return;
+        }
+        if (!this.semanticResultId || selectedInstances.length !== 1) {
+            this.setStatus('补全时只能选择一个识别结果');
+            return;
+        }
+        const instance = selectedInstances[0];
+        if (layer.category && layer.category !== instance.category) {
+            this.setStatus(`类别不一致：${instance.category_zh}不能合并到“${layer.name}”`);
+            return;
+        }
+        this.setBusy(true, '正在计算增量补全');
+        try {
+            if (!this.projectedInstances.has(instance.instance_id)) {
+                const projectedCount = await this.projectInstancesTo3D([{
+                    instance_id: instance.instance_id,
+                    view_masks: instance.view_masks?.length ? instance.view_masks : [{ view_index: 0, mask_url: instance.mask_url }]
+                }], this.semanticViews);
+                if (!projectedCount) throw new Error('新视角没有可合并的 Gaussian');
+            }
+            const indexSets = this.buildGaussianIndexSets([instance.instance_id]);
+            const existingCounts = new Map(layer.gaussian_indices.map(item => [item.source_index, item.count]));
+            const estimatedAdded = indexSets.reduce(
+                (sum, item) => sum + Math.max(0, item.indices.length - (existingCounts.get(item.source_index) ?? 0)), 0
+            );
+            const confirmed = window.confirm(
+                `将新视角“${instance.category_zh}${instance.instance_index}”补全到“${layer.name}”？\n` +
+                `本次投射 ${indexSets.reduce((sum, item) => sum + item.indices.length, 0)} 个 Gaussian，` +
+                `预计最多新增 ${estimatedAdded} 个。确认后写入持久图层。`
+            );
+            if (!confirmed) return;
+            const taskId = new URLSearchParams(location.search).get('task_id');
+            const response = await fetch(`/api/tasks/${taskId}/layers/${layer.layer_id}/observations`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    result_id: this.semanticResultId,
+                    instance_id: instance.instance_id,
+                    gaussian_index_sets: indexSets
+                })
+            });
+            const result = await this.readResponse(response);
+            this.semanticResultId = null;
+            window.alert(
+                `“${layer.name}”补全完成：新增 ${result.added_count} 个，` +
+                `总计 ${result.total_count} 个 Gaussian，累计 ${result.observation_count} 次观测。`
+            );
+            this.events.fire('tool.deactivate');
+        } catch (error) {
+            this.setStatus(error instanceof Error ? error.message : '增量补全失败');
+        } finally {
+            this.setBusy(false);
+        }
     }
 
     private async confirmSemantic() {

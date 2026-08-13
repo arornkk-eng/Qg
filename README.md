@@ -13,6 +13,8 @@
 7. 独立语义图层、重命名、删除、撤销和重做。
 8. 当前相机视角下的对象空间关系、用途和快照。
 9. 完整发布修改版 SuperSplat 源码及可直接运行构建。
+10. 相机移动时使用 YOLO11n 显示实时预览框，正式分割时自动暂停。
+11. 同一物体可从新视角继续识别并合并到已有语义图层。
 
 ## 环境
 
@@ -84,3 +86,13 @@ ZIPSPLAT_CORS_ORIGINS=http://localhost:5173
 ```
 
 `SEMANTIC_DETECTOR=auto` 优先使用本地 Grounding DINO，失败时回退 Mask R-CNN。模型权重不包含在仓库中。
+
+正式分割每次按置信度最多保留 7 个实例。可通过 `MAX_SEMANTIC_INSTANCES` 调整。实时预览使用仓库根目录 `yolo11n.pt`，也可设置：
+
+```text
+REALTIME_YOLO_MODEL=yolo11n.pt
+REALTIME_YOLO_CONFIDENCE=0.35
+REALTIME_YOLO_IMAGE_SIZE=640
+REALTIME_YOLO_MAX_DETECTIONS=15
+REALTIME_YOLO_WARMUP=0
+```

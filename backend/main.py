@@ -1,13 +1,16 @@
 """Standalone semantic 3D Gaussian editor backend."""
 
 import logging
+import os
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api import projects, segmentation
+from backend.api import projects, realtime_detection, segmentation
 from backend.core.config import LAYER_DIR, PROJECT_DIR, resolve_cors
+from backend.detection.realtime_service import realtime_detection_service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
@@ -16,6 +19,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 async def lifespan(_app: FastAPI):
     PROJECT_DIR.mkdir(parents=True, exist_ok=True)
     LAYER_DIR.mkdir(parents=True, exist_ok=True)
+    if os.getenv("REALTIME_YOLO_WARMUP", "0") == "1":
+        threading.Thread(
+            target=realtime_detection_service.warmup,
+            name="realtime-yolo-warmup",
+            daemon=True,
+        ).start()
     yield
 
 
@@ -53,3 +62,4 @@ async def health():
 
 app.include_router(projects.router, prefix="/api")
 app.include_router(segmentation.router, prefix="/api")
+app.include_router(realtime_detection.router, prefix="/api")

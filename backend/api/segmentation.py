@@ -14,6 +14,8 @@ from backend.core.schemas import (
     GeometricRefineMetadata,
     GeometricRefineResponse,
     LayerCreateRequest,
+    LayerMergeRequest,
+    LayerMergeResponse,
     LayerRenameRequest,
     SceneSnapshotCreateRequest,
     SceneSnapshotRenameRequest,
@@ -42,6 +44,7 @@ from backend.storage.layer_store import (
     get_mask_path,
     hash_task_scene_ply,
     list_layers,
+    merge_layer_observation,
     rename_layer,
 )
 from backend.storage.project_store import get_project as get_task_meta
@@ -367,6 +370,36 @@ async def update_segmentation_layer(task_id: str, layer_id: str, request: LayerR
         return rename_layer(task_id, layer_id, request.name)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="语义图层不存在") from exc
+
+
+@router.post(
+    "/tasks/{task_id}/layers/{layer_id}/observations",
+    response_model=LayerMergeResponse,
+)
+async def add_layer_observation(task_id: str, layer_id: str, request: LayerMergeRequest):
+    try:
+        result = semantic_service.get(request.result_id)
+        instance = result.instances[request.instance_id]
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="识别结果不存在或已过期") from exc
+    if result.task_id != task_id or instance.task_id != task_id:
+        raise HTTPException(status_code=409, detail="识别结果与任务不匹配")
+    try:
+        _validate_source_vertex_counts(task_id, request.gaussian_index_sets)
+        layer, added_count, total_count = merge_layer_observation(
+            task_id, layer_id, instance, request.gaussian_index_sets
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="目标语义图层不存在") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    semantic_service.close(request.result_id)
+    return LayerMergeResponse(
+        layer=layer,
+        added_count=added_count,
+        total_count=total_count,
+        observation_count=layer["observation_count"],
+    )
 
 
 @router.get("/tasks/{task_id}/layers/{layer_id}/delete-impact")
