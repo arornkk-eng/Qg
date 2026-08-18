@@ -5,15 +5,15 @@
 ## 功能
 
 1. 导入任意标准 3D Gaussian Splatting PLY。
-2. Grounding DINO Tiny 开放词汇检测，当前配置 32 类常见室内对象。
+2. Grounding DINO Tiny 开放词汇检测，支持常见室内对象及汽车。
 3. SAM 2.1 Hiera Tiny 自动精修和点击提示分割。
 4. 三视角 RGB、深度与 coverage 融合。
 5. 2D mask GPU 投射到 Gaussian。
 6. SciPy KD 树与局部 PCA 约束的 3D 补全。
-7. 独立语义图层、重命名、删除、撤销和重做。
+7. 会话级语义图层、连续自动命名、重命名、删除、标签显示、撤销和重做。
 8. 当前相机视角下的对象空间关系、用途和快照。
 9. 完整发布修改版 SuperSplat 源码及可直接运行构建。
-10. 相机移动时使用 YOLO11n 显示实时预览框，正式分割时自动暂停。
+10. 相机移动时使用 Objects365 YOLO26n 显示实时预览框，正式分割时自动暂停。
 11. 同一物体可从新视角继续识别并合并到已有语义图层。
 
 ## 环境
@@ -61,9 +61,11 @@ data/projects/
 data/layers/
 ```
 
-## 已知依赖告警
+语义图层仅在当前编辑器页面会话内保留。打开时会清理上次残留，关闭或刷新时再清理。
 
-截至 2026-08-12，`npm audit` 对应用前端报告 1 项 moderate、1 项 high，对上游 SuperSplat 依赖树报告 6 项 high。当前锁定版本可以完成生产构建。发布包没有自动执行 `npm audit fix`，因为该操作可能跨主版本升级并破坏 SuperSplat。正式公网部署前应逐项审查并升级。
+## 依赖状态
+
+当前 SuperSplat 锁定 ESLint 9 兼容版本，`npm audit` 为 0 项已知漏洞。生产构建不发布 source map。
 
 ## 修改版 SuperSplat
 
@@ -87,10 +89,10 @@ ZIPSPLAT_CORS_ORIGINS=http://localhost:5173
 
 `SEMANTIC_DETECTOR=auto` 优先使用本地 Grounding DINO，失败时回退 Mask R-CNN。模型权重不包含在仓库中。
 
-正式分割每次按置信度最多保留 7 个实例。可通过 `MAX_SEMANTIC_INSTANCES` 调整。实时预览使用仓库根目录 `yolo11n.pt`，也可设置：
+正式分割每次按置信度最多保留 7 个实例。可通过 `MAX_SEMANTIC_INSTANCES` 调整。实时预览默认使用本地 `yolo26n-objv1-150.pt`（Objects365），权重不提交 Git，也可设置：
 
 ```text
-REALTIME_YOLO_MODEL=yolo11n.pt
+REALTIME_YOLO_MODEL=yolo26n-objv1-150.pt
 REALTIME_YOLO_CONFIDENCE=0.35
 REALTIME_YOLO_IMAGE_SIZE=640
 REALTIME_YOLO_MAX_DETECTIONS=15

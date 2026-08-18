@@ -310,7 +310,7 @@ class SceneSnapshotRelation(BaseModel):
     predicate: Literal[
         "left_of", "right_of", "front_of", "behind",
         "left_front_of", "right_front_of", "left_behind", "right_behind",
-        "above", "below", "near", "overlap",
+        "near", "overlap",
     ]
     object: str = Field(min_length=1, max_length=32)
     confidence: float = Field(ge=0, le=1)

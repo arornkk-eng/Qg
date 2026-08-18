@@ -15,7 +15,7 @@ from backend.core.gpu_coordinator import (
     try_begin_realtime_detection,
 )
 
-DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[2] / "yolo11n.pt"
+DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[2] / "yolo26n-objv1-150.pt"
 MODEL_NAME = os.getenv("REALTIME_YOLO_MODEL", str(DEFAULT_MODEL_PATH))
 CONFIDENCE = float(os.getenv("REALTIME_YOLO_CONFIDENCE", "0.35"))
 IMAGE_SIZE = int(os.getenv("REALTIME_YOLO_IMAGE_SIZE", "640"))

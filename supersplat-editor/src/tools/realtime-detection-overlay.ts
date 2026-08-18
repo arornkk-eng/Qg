@@ -4,12 +4,31 @@ import { Scene } from '../scene';
 type Detection = { category: string; score: number; bbox: [number, number, number, number] };
 type TrackedDetection = Detection & { missed: number };
 
+const REQUEST_INTERVAL_MS = 80;
+const MOVEMENT_GRACE_MS = 250;
+const CURRENT_BOX_WEIGHT = 0.9;
+
 const LABELS: Record<string, string> = {
-    bottle: '瓶子', cup: '杯子', chair: '椅子', bed: '床', couch: '沙发',
-    tv: '电视', laptop: '笔记本电脑', keyboard: '键盘', mouse: '鼠标',
-    'cell phone': '手机', book: '书', vase: '花瓶', clock: '时钟',
-    refrigerator: '冰箱', microwave: '微波炉', oven: '烤箱', sink: '水槽',
-    toilet: '马桶', 'dining table': '餐桌', pottedplant: '盆栽'
+    bottle: '瓶子',
+    cup: '杯子',
+    chair: '椅子',
+    bed: '床',
+    couch: '沙发',
+    tv: '电视',
+    laptop: '笔记本电脑',
+    keyboard: '键盘',
+    mouse: '鼠标',
+    'cell phone': '手机',
+    book: '书',
+    vase: '花瓶',
+    clock: '时钟',
+    refrigerator: '冰箱',
+    microwave: '微波炉',
+    oven: '烤箱',
+    sink: '水槽',
+    toilet: '马桶',
+    'dining table': '餐桌',
+    pottedplant: '盆栽'
 };
 
 class RealtimeDetectionOverlay {
@@ -42,9 +61,18 @@ class RealtimeDetectionOverlay {
         this.toggle.className = 'realtime-detection-toggle';
         this.toggle.type = 'button';
         Object.assign(this.toggle.style, {
-            position: 'absolute', left: '12px', top: '12px', zIndex: '2', pointerEvents: 'auto',
-            padding: '5px 9px', border: '1px solid #4f6670', borderRadius: '4px',
-            color: '#fff', background: 'rgba(24, 32, 38, .86)', fontSize: '12px', cursor: 'pointer'
+            position: 'absolute',
+            left: '12px',
+            top: '12px',
+            zIndex: '2',
+            pointerEvents: 'auto',
+            padding: '5px 9px',
+            border: '1px solid #4f6670',
+            borderRadius: '4px',
+            color: '#fff',
+            background: 'rgba(24, 32, 38, .86)',
+            fontSize: '12px',
+            cursor: 'pointer'
         });
         this.toggle.addEventListener('pointerdown', (event) => {
             event.preventDefault();
@@ -97,21 +125,21 @@ class RealtimeDetectionOverlay {
         this.lastMatrix = current;
         const now = performance.now();
         if (moved) this.lastMovement = now;
-        const moving = moved || (now - this.lastMovement < 350);
+        const moving = moved || (now - this.lastMovement < MOVEMENT_GRACE_MS);
         if (!moving) {
             if (now - Math.max(this.lastMovement, this.lastRendered) > 1000 && this.tracked.length) {
                 this.clear();
             }
             return;
         }
-        if (!this.requestActive && now - this.lastRequest >= 250) void this.detect();
+        if (!this.requestActive && now - this.lastRequest >= REQUEST_INTERVAL_MS) void this.detect();
     }
 
     private markMovement() {
         if (this.paused || !this.enabled || this.unavailable) return;
         const now = performance.now();
         this.lastMovement = now;
-        if (!this.requestActive && now - this.lastRequest >= 250) void this.detect();
+        if (!this.requestActive && now - this.lastRequest >= REQUEST_INTERVAL_MS) void this.detect();
     }
 
     private async detect() {
@@ -128,7 +156,7 @@ class RealtimeDetectionOverlay {
                 new ImageData(new Uint8ClampedArray(rgba), 640, 360), 0, 0
             );
             const blob = await new Promise<Blob>((resolve, reject) => {
-                canvas.toBlob(value => value ? resolve(value) : reject(new Error('截图编码失败')), 'image/jpeg', 0.75);
+                canvas.toBlob(value => (value ? resolve(value) : reject(new Error('截图编码失败'))), 'image/jpeg', 0.75);
             });
             const form = new FormData();
             form.append('frame_id', String(frameId));
@@ -176,14 +204,15 @@ class RealtimeDetectionOverlay {
             return {
                 ...detection,
                 bbox: detection.bbox.map(
-                    (value, index) => value * 0.65 + previous.bbox[index] * 0.35
+                    (value, index) => value * CURRENT_BOX_WEIGHT +
+                        previous.bbox[index] * (1 - CURRENT_BOX_WEIGHT)
                 ) as Detection['bbox'],
                 missed: 0
             };
         });
         for (const index of unused) {
             const previous = this.tracked[index];
-            if (previous.missed < 2) next.push({ ...previous, missed: previous.missed + 1 });
+            if (previous.missed < 1) next.push({ ...previous, missed: previous.missed + 1 });
         }
         this.tracked = next;
         return next;
@@ -207,16 +236,26 @@ class RealtimeDetectionOverlay {
             const box = document.createElement('div');
             box.className = 'realtime-detection-box';
             Object.assign(box.style, {
-                position: 'absolute', left: `${x1 * 100}%`, top: `${y1 * 100}%`,
-                width: `${(x2 - x1) * 100}%`, height: `${(y2 - y1) * 100}%`,
-                border: '2px solid #42d7ff', boxSizing: 'border-box'
+                position: 'absolute',
+                left: `${x1 * 100}%`,
+                top: `${y1 * 100}%`,
+                width: `${(x2 - x1) * 100}%`,
+                height: `${(y2 - y1) * 100}%`,
+                border: '2px solid #42d7ff',
+                boxSizing: 'border-box'
             });
             const label = document.createElement('span');
             label.className = 'realtime-detection-label';
             label.textContent = `${LABELS[detection.category] ?? detection.category} ${(detection.score * 100).toFixed(0)}%`;
             Object.assign(label.style, {
-                position: 'absolute', left: '-2px', top: '-24px', padding: '2px 5px',
-                color: '#fff', background: 'rgba(0, 120, 170, .9)', fontSize: '12px', whiteSpace: 'nowrap'
+                position: 'absolute',
+                left: '-2px',
+                top: '-24px',
+                padding: '2px 5px',
+                color: '#fff',
+                background: 'rgba(0, 120, 170, .9)',
+                fontSize: '12px',
+                whiteSpace: 'nowrap'
             });
             box.appendChild(label);
             return box;

@@ -69,6 +69,7 @@ TARGETS = {
     "door": ("door", "门"),
     "window": ("window", "窗"),
     "bookshelf": ("bookshelf", "书架"),
+    "car": ("car", "汽车"),
 }
 OPEN_VOCAB_PROMPTS = {value[0].replace("_", " "): value for value in TARGETS.values()}
 SCORE_THRESHOLD = 0.40

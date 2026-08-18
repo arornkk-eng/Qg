@@ -14,7 +14,6 @@ from backend.core.schemas import RealtimeDetectionResponse
 
 
 def _reset_gpu_coordinator():
-    gpu_coordinator.finish_reconstruction()
     gpu_coordinator.finish_segmentation("semantic")
     gpu_coordinator.finish_realtime_detection("realtime")
 
@@ -45,13 +44,12 @@ def test_realtime_detection_rejects_invalid_normalized_bbox(bbox):
         )
 
 
-def test_realtime_detection_excludes_semantic_and_reconstruction():
+def test_realtime_detection_excludes_semantic():
     _reset_gpu_coordinator()
     try:
         assert gpu_coordinator.try_begin_realtime_detection("realtime")
         assert gpu_coordinator.status() == "realtime_detection"
         assert not gpu_coordinator.try_begin_segmentation("semantic")
-        assert not gpu_coordinator.try_begin_reconstruction()
     finally:
         gpu_coordinator.finish_realtime_detection("realtime")
     assert gpu_coordinator.status() == "idle"

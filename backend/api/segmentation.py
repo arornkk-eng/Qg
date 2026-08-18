@@ -151,6 +151,25 @@ async def predict_semantic_view(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    offsets: dict[str, int] = {}
+    for layer in list_layers(result.task_id):
+        category = layer.get("category")
+        index = layer.get("instance_index")
+        if isinstance(category, str) and isinstance(index, int) and not isinstance(index, bool):
+            offsets[category] = max(offsets.get(category, 0), index)
+    requested_offsets = data.get("instance_index_offsets", {})
+    if isinstance(requested_offsets, dict):
+        for category, index in requested_offsets.items():
+            if (
+                isinstance(category, str)
+                and isinstance(index, int)
+                and not isinstance(index, bool)
+                and 0 <= index <= 100000
+            ):
+                offsets[category] = max(offsets.get(category, 0), index)
+    for item in result.instances.values():
+        category = item.category or ""
+        item.instance_index = (item.instance_index or 1) + offsets.get(category, 0)
     instances = [
         SemanticInstanceResponse(
             instance_id=item.session_id,
@@ -232,7 +251,7 @@ async def confirm_semantic_layers(result_id: str, request: SemanticConfirmReques
         layers = [
             create_layer(
                 item,
-                f"{item.category_zh} {item.instance_index}",
+                f"{item.category_zh}{item.instance_index}",
                 gaussian_index_sets=index_sets_by_instance[item.session_id],
                 source_ply_fingerprint=source_ply_fingerprint,
             )
@@ -417,6 +436,21 @@ async def remove_segmentation_layer(task_id: str, layer_id: str):
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="语义图层不存在") from exc
     return {"deleted": True, "layer_count": 1, "snapshot_count": snapshot_count}
+
+
+@router.post("/tasks/{task_id}/layers/cleanup")
+async def cleanup_segmentation_layers(task_id: str):
+    layers = list_layers(task_id)
+    snapshot_count = 0
+    for layer in layers:
+        layer_id = layer["layer_id"]
+        snapshot_count += delete_snapshots_using_layer(task_id, layer_id)
+        delete_layer(task_id, layer_id)
+    return {
+        "deleted": True,
+        "layer_count": len(layers),
+        "snapshot_count": snapshot_count,
+    }
 
 
 @router.get(

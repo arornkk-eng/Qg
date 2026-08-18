@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-# 项目根目录: ZipSplat-Object-Reconstruction-Demo/
+# 项目根目录
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
